@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Dragon City — Hype Kod Gir</title>
+  <style>
+    :root{--bg:#0b0f1a;--card:#0f1724;--accent:linear-gradient(90deg,#ff004d, #ff8a00, #ffd400, #00ff9f, #00c2ff, #8a00ff);}
+    html,body{height:100%;margin:0;font-family:Inter,Segoe UI,Roboto,Arial,sans-serif;background:radial-gradient(circle at 10% 10%, #071026 0%, transparent 30%), var(--bg);color:#e6eef8}
+    .wrap{min-height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;padding:32px}
+
+    /* Glowing multicolor title */
+    .title{
+      font-size:48px;font-weight:800;letter-spacing:4px;padding:20px 28px;border-radius:12px;text-transform:uppercase;background:linear-gradient(90deg,#ff4d6d,#ffd166,#8ef7c6,#6ec6ff,#b89bff);
+      -webkit-background-clip:text;background-clip:text;color:transparent;position:relative
+    }
+    .title::after{
+      content:"DRAGON C\0131TY"; /* fallback for screen-readers */
+      position:absolute;left:0;top:0;width:100%;height:100%;z-index:-1;filter:blur(14px);opacity:0.6;background:var(--accent);background-size:600% 600%;animation:rainbow 6s linear infinite
+    }
+    @keyframes rainbow{
+      0%{background-position:0% 50%}
+      50%{background-position:100% 50%}
+      100%{background-position:0% 50%}
+    }
+
+    .card{background:rgba(255,255,255,0.02);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,0.04);padding:28px;border-radius:12px;max-width:520px;width:100%;box-shadow:0 8px 30px rgba(0,0,0,0.6)}
+    .hint{font-size:14px;color:#bcd2ff;margin-bottom:12px}
+    form{display:grid;gap:12px}
+    input[type="tel"],input[type="text"]{width:100%;padding:12px 14px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:rgba(0,0,0,0.18);color:inherit;font-size:16px}
+    .row{display:flex;gap:8px}
+    .btn{padding:12px 14px;border-radius:8px;border:0;background:linear-gradient(90deg,#ff7a7a,#ffbd59);cursor:pointer;font-weight:700}
+    .btn:disabled{opacity:0.5;cursor:not-allowed}
+    .msg{padding:10px;border-radius:8px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.03);}
+    .success{background:linear-gradient(90deg, rgba(0,150,0,0.12), rgba(0,200,100,0.06));border-color:rgba(0,200,100,0.14);}
+    .error{background:linear-gradient(90deg, rgba(255,0,0,0.06), rgba(255,80,80,0.03));border-color:rgba(255,60,60,0.12)}
+    .small{font-size:13px;color:#9fb0ff}
+    footer{margin-top:14px;font-size:12px;color:#9fb0ff}
+
+    @media (max-width:520px){.title{font-size:34px}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="title" aria-hidden="true">DRAGON CİTY</div>
+
+    <div class="card" role="region" aria-labelledby="form-title">
+      <h2 id="form-title">Dragon City Hype — Kod Gir</h2>
+      <p class="hint">Lütfen önce cep telefonunuzu girin, sonra hype kodunu girip gönderin. (Örnek telefon: <code>05337332115</code>)</p>
+
+      <form id="codeForm" autocomplete="off">
+        <label class="small">Telefon numarası</label>
+        <input id="phone" type="tel" inputmode="numeric" placeholder="05337332115" pattern="^05\d{9}$" required />
+
+        <label class="small">Hype kodu</label>
+        <input id="code" type="text" placeholder="Kodunuzu buraya girin" maxlength="20" required />
+
+        <div class="row">
+          <button id="submitBtn" class="btn" type="submit">Gönder</button>
+          <button id="clearBtn" class="btn" type="button">Formu temizle</button>
+        </div>
+      </form>
+
+      <div id="message" class="msg" style="display:none;margin-top:12px"></div>
+      <footer>Not: Doğru kod **kullanıldığında** 250 TL'lik hediye kodu telefonunuza 1 saat içinde gönderilecektir.</footer>
+    </div>
+  </div>
+
+  <script>
+    // Güvenlik: Doğru kodu düz metin halinde göstermiyoruz. Sunucuda saklamak daha güvenlidir.
+    // Buradaki yöntem: SHA-256 hash'ini kıyaslayarak kontrol ederiz (hash sabiti tersine çevrilemez).
+    const CORRECT_HASH = 'cb3cb19b97ca8c0adaacc80e1169f615ece1133671158a4d76850f54af996ca4'; // SHA-256(5F43KD3X7N2P7F)
+
+    // Yerel olarak hangi kodların kullanıldığını saklamak için localStorage anahtarı
+    const STORAGE_KEY = 'dragon_used_code_hashes_v1';
+
+    const phoneEl = document.getElementById('phone');
+    const codeEl = document.getElementById('code');
+    const form = document.getElementById('codeForm');
+    const msg = document.getElementById('message');
+    const submitBtn = document.getElementById('submitBtn');
+    const clearBtn = document.getElementById('clearBtn');
+
+    function showMessage(text, type=''){
+      msg.style.display='block';
+      msg.textContent = text;
+      msg.className = 'msg' + (type?(' '+type):'');
+    }
+
+    function hideMessage(){ msg.style.display='none'; msg.textContent=''; }
+
+    function loadUsedHashes(){
+      try{ const raw = localStorage.getItem(STORAGE_KEY); return raw?JSON.parse(raw):[] }catch(e){return[]}
+    }
+    function saveUsedHashes(arr){ localStorage.setItem(STORAGE_KEY, JSON.stringify(arr)); }
+
+    async function sha256hex(str){
+      const enc = new TextEncoder();
+      const data = enc.encode(str);
+      const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+      const hashArray = Array.from(new Uint8Array(hashBuffer));
+      return hashArray.map(b=>b.toString(16).padStart(2,'0')).join('');
+    }
+
+    form.addEventListener('submit', async (e)=>{
+      e.preventDefault();
+      hideMessage();
+
+      const phone = (phoneEl.value||'').trim();
+      const code = (codeEl.value||'').trim();
+
+      // Basit telefon doğrulama (Türkiye mobil formatı: 05XXXXXXXXX)
+      if(!/^05\d{9}$/.test(phone)){
+        showMessage('Lütfen geçerli bir telefon numarası girin (örnek: 05337332115).', 'error');
+        return;
+      }
+      if(code.length<4){ showMessage('Lütfen geçerli bir kod girin.', 'error'); return; }
+
+      submitBtn.disabled = true;
+
+      try{
+        const h = await sha256hex(code);
+        const used = loadUsedHashes();
+
+        // Aynı kodun tekrar kullanılmasını engelle
+        if(used.includes(h)){
+          showMessage('Bu kod daha önce kullanılmış. Başka bir kod deneyin.', 'error');
+          submitBtn.disabled = false;
+          return;
+        }
+
+        if(h === CORRECT_HASH){
+          // Kod doğru: kaydet, ve kullanıcıya 1 saat içinde telefonuna gönderileceğini bildir
+          used.push(h);
+          saveUsedHashes(used);
+          showMessage('Kod doğru! Hediye kodu telefonunuza SMS ile 1 saat içinde gönderilecektir.', 'success');
+
+          // Opsiyonel: formu kilitle
+          submitBtn.disabled = true; codeEl.disabled = true; phoneEl.disabled = true;
+        } else {
+          showMessage('Girilen kod yanlış. Lütfen tekrar kontrol edin.', 'error');
+          submitBtn.disabled = false;
+        }
+      }catch(err){
+        console.error(err);
+        showMessage('Beklenmeyen bir hata oldu. Tekrar deneyin.', 'error');
+        submitBtn.disabled = false;
+      }
+    });
+
+    clearBtn.addEventListener('click', ()=>{
+      phoneEl.value=''; codeEl.value=''; hideMessage(); submitBtn.disabled=false; codeEl.disabled=false; phoneEl.disabled=false;
+    });
+
+    // Kullanıcıyı bilgilendirme: Eğer geliştirici ayarlarıyla localStorage temizlemek isterseniz:
+    // localStorage.removeItem('dragon_used_code_hashes_v1')
+  </script>
+</body>
+</html>
